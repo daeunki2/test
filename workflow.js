@@ -7,7 +7,7 @@ export const warehouses = [
   {id:'DE',name:'Germany · Frankfurt'}
 ];
 const germanStock = {'HOME-LAMP':6000,'SERVICE-ANNUAL':0,'HOME-FAN':420,'HOME-KETTLE':360,'HOME-VACUUM':48,'INSTALL-KIT':900};
-export const operators=[{id:'ops-kim',name:'김운영',warehouse:'FR'},{id:'ops-park',name:'박운영',warehouse:'DE'}];
+export const operators=[{id:'ops-kim',name:'Operations',warehouse:'FR'},{id:'ops-park',name:'Operations',warehouse:'DE'}];
 export const warehouseReservations = [];
 export function reservationUsed(orders,id) {
   return orders.filter(o=>o.status!=='Cancelled').flatMap(o=>o.deliveries||[]).flatMap(d=>d.allocations||[]).filter(a=>a.reservationId===id).reduce((n,a)=>n+a.quantity,0);

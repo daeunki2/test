@@ -1,11 +1,11 @@
 import {financeNotices} from './finance-notices.js';
 import {playground} from './playground.js';
 import {initLanguage} from './language.js';
-import {isClosed, canEditOrder, canCancelOrder, editOrder, deleteOrder, decideOrder, get_order, get_order_shipments, get_invoice, invoiceRows, create_notification, upgrade, syncOrder, remaining, pickAvailability, deliveryReserved, makeDelivery, reconcileDeliveredInvoices, shipmentAction, updateOverdue, orderPayment} from './order-service.js';
+import {isClosed, canEditOrder, canCancelOrder, editOrder, deleteOrder, decideOrder, get_order, get_order_shipments, get_invoice, invoiceRows, create_notification, upgrade, syncOrder, remaining, pickAvailability, deliveryReserved, makeDelivery, issueInvoice, shipmentAction, updateOverdue, orderPayment} from './order-service.js';
 import {allocationDemoCustomers,customers,products,total,createOrder,operate,visibleOrders,repository,workspaceRepository} from './model.js';
 
 import {desks} from './desks.js';
-import {today,shortages,fulfil,billingDefaults,invoiceRecord,balance,paymentStatus,warehouses,warehouseReservations,operators,reserveInventory} from './workflow.js';
+import {today,shortages,fulfil,billingDefaults,invoiceRecord,balance,paymentStatus,warehouses,warehouseReservations,operators,reserveInventory,assignedReservations,reservationRemaining} from './workflow.js';
 
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -37,7 +37,7 @@ for(const payment of payments) {
 warehouseReservations.push(...(stored?.warehouseReservations||[]));
 for(const r of warehouseReservations) if(!r.operatorId){
   const owner=operators.find(o=>o.warehouse===r.warehouse);
-  if(owner){r.operatorId=owner.id;r.note=(r.note||'')+' · Legacy reservation: '+r.operator;r.operator=owner.name;}
+  if(owner){r.operatorId=owner.id;r.operator=owner.name;}
 }
 if(!stored?.allocationDemoVersion){
   reserveInventory(orders,'ops-kim','FR','HOME-LAMP','C4',7000,'고객사 4');
@@ -45,7 +45,6 @@ if(!stored?.allocationDemoVersion){
   reserveInventory(orders,'ops-park','DE','HOME-LAMP','C4',4000,'고객사 4');
 }
 const persist = () => workspaceRepository.save({orders,customers,payments,warehouseReservations,financeNoticeRecords,nextOrderNumber,allocationDemoVersion:1});
-reconcileDeliveredInvoices(orders);
 persist();
 let operatorId=operators[0].id;
 const currentOperator=()=>operators.find(o=>o.id===operatorId);
@@ -108,8 +107,6 @@ function render() {
   const eventCount=orders.reduce((sum,o)=>sum+o.alerts.length,0);
   updateOverdue(orders,payments);
   if(eventCount!==orders.reduce((sum,o)=>sum+o.alerts.length,0)) persist();
-  $('#operator-control').hidden=role!=='Operations';
-  $('#operator').innerHTML=operators.map(o=>'<option value="'+o.id+'"'+(o.id===operatorId?' selected':'')+'>'+esc(o.name)+' · '+esc(warehouses.find(w=>w.id===o.warehouse).name)+'</option>').join('');
   $('#crumb').textContent = role+' workspace / '+page;
   $('#nav').innerHTML = views[role].map(view => '<button data-action="nav" data-value="'+view+'" aria-current="'+(view === page)+'">'+view+'</button>').join('');
   const list = role==='Finance'?orders:visibleOrders(orders,role,customer);
@@ -204,7 +201,7 @@ function orderSections(order,external,ops,payment) {
   const rows=invoiceRows([order]);
   const list=deliveries.map(d=>{
     const line=d.lines.map((qty,i)=>qty?esc(order.items[i].sku)+' × '+qty:'').filter(Boolean).join(' · ');
-    return '<div class="toolbar note"><div><strong>'+esc(d.id)+'</strong><div data-user-content>'+esc(operators.find(o=>o.id===d.operatorId)?.name||'')+'</div><div class="muted">'+esc(warehouses.find(w=>w.id===(d.warehouse||'FR')).name)+' · '+line+'</div></div></div>';
+    return '<div class="toolbar note"><div><strong>'+esc(d.id)+'</strong><div class="muted">'+esc(warehouses.find(w=>w.id===(d.warehouse||'FR')).name)+' · '+line+'</div>'+ (d.allocations||[]).map(a=>'<div data-user-content>'+esc(a.label||warehouseReservations.find(r=>r.id===a.reservationId)?.note||a.sku)+' × '+a.quantity+'</div>').join('')+'</div></div>';
   }).join('');
   const shipments=deliveries.map(d=>{
     const ship=d.shipment;
@@ -231,18 +228,20 @@ function orderFlow(order) {
   const rows=order.deliveries.map(d=>{
     const invoice=order.invoices.find(inv=>inv.deliveryId===d.id);
     const ship=d.shipment;
-    const pending=isClosed(order)?order.status:'Awaiting delivery completion';
-    return '<tr><td><strong>'+esc(order.id)+'</strong><div class="muted">'+esc(d.id)+'</div></td><td><strong>'+esc(ship.id)+'</strong><div>'+badge(isClosed(order)?order.status:ship.status)+'</div><div class="muted">'+esc(ship.tracking||'Tracking pending')+'</div></td><td>'+(invoice?'<strong>'+esc(invoice.id)+'</strong><div>'+money(invoice.amount/100)+'</div><div>'+badge(invoice.automatic?'Automatically issued':'Issued')+'</div><div class="muted">Issued date · '+esc(invoice.issued)+'</div>':badge(pending,'neutral'))+'</td></tr>';
+    const pending=isClosed(order)?order.status:ship.status==='Delivered'?'Awaiting Operations issuance':'Awaiting delivery completion';
+    return '<tr><td><strong>'+esc(order.id)+'</strong><div class="muted">'+esc(d.id)+'</div></td><td><strong>'+esc(ship.id)+'</strong><div>'+badge(isClosed(order)?order.status:ship.status)+'</div><div class="muted">'+esc(ship.tracking||'Tracking pending')+'</div></td><td>'+(invoice?'<strong>'+esc(invoice.id)+'</strong><div>'+money(invoice.amount/100)+'</div><div>'+badge('Issued')+'</div><div class="muted">Issued date · '+esc(invoice.issued)+'</div>':badge(pending,'neutral')+(role==='Operations'&&!isClosed(order)&&ship.status==='Delivered'?btn('Issue invoice','doc-action','invoice:'+d.id,true):''))+'</td></tr>';
   }).join('');
-  return '<section class="card order-flow"><h3>Order → Shipment → Invoice</h3><p class="muted">Each shipment automatically generates its invoice when delivery is complete. Split shipments are billed separately for their delivered quantities.</p>'+(rows?'<div class="scroll"><table><thead><tr><th>Order / Delivery order</th><th>Shipment</th><th>Invoice</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="muted">No shipment yet.</p>')+'</section>';
+  return '<section class="card order-flow"><h3>Order → Shipment → Invoice</h3><p class="muted">Operations reviews completed deliveries and issues invoices manually.</p>'+(rows?'<div class="scroll"><table><thead><tr><th>Order / Delivery order</th><th>Shipment</th><th>Invoice</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p class="muted">No shipment yet.</p>')+'</section>';
 }
 function documentAction(value) {
   const [action,id]=value.split(':');
   const d=selected.deliveries.find(row=>row.id===id);
   if(action==='create'){ pickForm(selected); return; }
   if(!d) return;
-  if(!['dispatch','check','clear','delay','pickup'].includes(action)) return;
-  if(['dispatch','check','clear'].includes(action)){
+  if(!['invoice','dispatch','check','clear','delay','pickup'].includes(action)) return;
+  if(action==='invoice'){
+    issueInvoice(selected,d,customers.find(c=>c.id===selected.customer));
+  } else if(['dispatch','check','clear'].includes(action)){
     shipmentAction(orders,selected,d,action==='clear'?'delay':action);
   } else {
     const field=(label,name,type,value='',extra='')=>'<label class="field">'+label+'<input required name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+extra+'></label>';
@@ -256,38 +255,38 @@ function documentAction(value) {
 }
 function pickForm(order,warehouse=currentOperator().warehouse) {
   const rows=order.items.map((item,i)=>{
-    const available=pickAvailability(orders,order,i,warehouse,operatorId);
     const left=remaining(order,i);
     if(!left) return '';
-    const limit=Math.min(left,available.limit);
-    return '<tr><td><strong>'+esc(item.sku)+'</strong><div class="muted">'+esc(products.find(p=>p.sku===item.sku).name)+'</div></td><td>'+left+'</td><td>'+available.onHand+'</td><td>'+available.reserved+'</td><td>'+available.assigned+'</td><td><input aria-label="Pick quantity for '+esc(item.sku)+' line '+(i+1)+'" name="line'+i+'" data-pick="'+i+'" type="number" min="0" step="1" max="'+limit+'" value="0" required></td><td><button type="button" data-action="pick-line" data-value="'+i+'" '+(limit?'':'disabled')+'>Pick</button></td></tr>';
+    const reservations=assignedReservations(orders,operatorId,order.customer,item.sku,warehouse);
+    const product='<strong>'+esc(item.sku)+'</strong><div>'+esc(products.find(p=>p.sku===item.sku).name)+'</div>';
+    if(!reservations.length) return '<tr><td>'+product+'</td><td>'+left+'</td><td colspan="4">No reserved stock for this customer.</td></tr>';
+    return reservations.map(r=>{
+      const available=reservationRemaining(orders,r);
+      const limit=order.reserved?0:Math.min(left,available);
+      return '<tr><td>'+product+'</td><td>'+left+'</td><td data-user-content>'+esc(r.note||'—')+'</td><td>'+available+'</td><td><input aria-label="'+esc(item.sku+' · '+(r.note||r.id))+'" data-pick="'+i+'" data-reservation="'+esc(r.id)+'" data-available="'+available+'" type="number" min="0" step="1" max="'+limit+'" value="0" required></td><td><button type="button" data-action="pick-line" data-value="'+i+':'+esc(r.id)+'" '+(limit?'':'disabled')+'>Pick</button></td></tr>';
+    }).join('');
   }).join('');
   showDialog('<div class="toolbar"><div><div class="muted">'+esc(order.id)+' · '+esc(customerName(order.customer))+'</div><h2>Create delivery order (DO)</h2></div>'+btn('Back to order','open',order.id)+'</div>'+
-    '<form data-document="create:"><div class="toolbar"><label class="field">Warehouse<select id="pick-warehouse" name="warehouse">'+warehouses.filter(w=>w.id===currentOperator().warehouse).map(w=>'<option value="'+w.id+'"'+(w.id===warehouse?' selected':'')+'>'+w.name+'</option>').join('')+'</select></label>'+btn('Pick all available','pick-all')+'</div>'+
-    '<div class="scroll"><table class="pick-table"><thead><tr><th>Order item</th><th>Remaining</th><th>On hand</th><th>Reserved</th><th>My customer allocation</th><th>Pick quantity</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<p class="muted" id="pick-summary" aria-live="polite">0 units selected</p>'+
-    '<p class="muted">Only stock reserved by you for this customer can be used. Reserve it in Inventory first.</p><p data-user-content>'+esc(currentOperator().name)+' · '+esc(customerName(order.customer))+'</p>'+
+    '<form data-document="create:"><div class="toolbar"><input type="hidden" name="warehouse" value="'+esc(warehouse)+'">'+btn('Pick all available','pick-all')+'</div>'+
+    '<div class="scroll"><table class="pick-table"><thead><tr><th>Order item</th><th>Remaining</th><th>Stock label</th><th>Remaining allocation</th><th>Pick quantity</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<p class="muted" id="pick-summary" aria-live="polite">0 units selected</p><p class="muted">Choose reserved stock rows and enter the quantity to ship from each.</p>'+
     (order.reserved?'<p class="callout">Release the legacy full-order reservation before using assigned stock.</p>':'')+
     '<div class="actions"><button class="primary">'+(order.status==='Approved'?'Create DO':'Approve and create DO')+'</button></div><p class="error" role="alert"></p></form>');
 }
-function fillPicks(index) {
+function fillPicks(target) {
   const fields=[...document.querySelectorAll('[data-pick]')];
-  const caps=new Map();
-  const warehouse=$('#pick-warehouse').value;
-
-  for(const field of fields){
-    const i=Number(field.dataset.pick);
-    const {sku}=selected.items[i];
-    if(!caps.has(sku)) caps.set(sku,pickAvailability(orders,selected,i,warehouse,operatorId).limit);
-    if(index!==undefined&&index!==i) caps.set(sku,caps.get(sku)-Number(field.value));
-  }
-  for(const field of fields){
-    const i=Number(field.dataset.pick);
-    if(index!==undefined&&index!==i) continue;
-    const {sku}=selected.items[i];
-    field.value=Math.max(0,Math.min(Number(field.max),caps.get(sku)));
-    caps.set(sku,caps.get(sku)-Number(field.value));
-  }
+  const usedRows=new Map(),usedLines=new Map();
+  const matches=field=>target===undefined||field.dataset.pick+':'+field.dataset.reservation===target;
+  const add=field=>{
+    const id=field.dataset.reservation,i=Number(field.dataset.pick),qty=Number(field.value);
+    usedRows.set(id,(usedRows.get(id)||0)+qty);usedLines.set(i,(usedLines.get(i)||0)+qty);
+  };
+  fields.filter(field=>!matches(field)).forEach(add);
+  fields.filter(matches).forEach(field=>{
+    const i=Number(field.dataset.pick),id=field.dataset.reservation;
+    field.value=Math.max(0,Math.min(Number(field.max),Number(field.dataset.available)-(usedRows.get(id)||0),remaining(selected,i)-(usedLines.get(i)||0)));
+    add(field);
+  });
   updatePickSummary();
 }
 function updatePickSummary(){
@@ -351,8 +350,6 @@ function notify(message) {
 }
 document.addEventListener('change', event => {
   const {id,value} = event.target;
-  if(id==='operator'){operatorId=value;$('#dialog').close();render();}
-  if(id==='pick-warehouse'&&role==='Operations'&&selected) pickForm(selected,value);
   const stale={'pg-customer':'pg-output','pg-product':'pg-output','pg-plan':'pg-output'};
   if(stale[id]&&$('#'+stale[id])) $('#'+stale[id]).replaceChildren();
   if(event.target.closest('#order-form')) $('#pg-order-result')?.replaceChildren();
@@ -390,7 +387,7 @@ document.addEventListener('click', event => {
     if(note&&!note.read.includes(role)){note.read.push(role);persist();render();if($('#dialog').open&&selected) detail(selected);}
   }
   if(role==='Operations'&&action==='pick-all') fillPicks();
-  if(role==='Operations'&&action==='pick-line') fillPicks(Number(value));
+  if(role==='Operations'&&action==='pick-line') fillPicks(value);
   if(action==='doc-action'&&role==='Operations'&&selected){
     try {documentAction(value);} catch(error){$('#doc-error').textContent=error.message;}
   }
@@ -438,7 +435,15 @@ document.addEventListener('submit', event => {
     try {
       const [action,id]=formElement.dataset.document.split(':');
       const data=Object.fromEntries(new FormData(formElement));
-      if(action==='create') makeDelivery(orders,selected,selected.items.map((_,i)=>Number(data['line'+i]||0)),()=>operate(selected,'approve'),data.warehouse,operatorId);
+      if(action==='create') {
+        const lines=selected.items.map(()=>0),allocations=[];
+        for(const input of formElement.querySelectorAll('[data-pick]')) {
+          const i=Number(input.dataset.pick),quantity=Number(input.value);
+          lines[i]+=quantity;
+          if(quantity!==0) allocations.push({reservationId:input.dataset.reservation,sku:selected.items[i].sku,quantity});
+        }
+        makeDelivery(orders,selected,lines,()=>operate(selected,'approve'),data.warehouse,operatorId,allocations);
+      }
       else shipmentAction(orders,selected,selected.deliveries.find(d=>d.id===id),action,action==='delay'?data.note:data);
       syncOrder(selected);persist();render();detail(selected);notify('Order updated');
     } catch(error){formElement.querySelector('[role=alert]').textContent=error.message;}

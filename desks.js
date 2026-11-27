@@ -31,15 +31,16 @@ export function desks(ctx) {
     dialogForm('Register customer','customer-new','','<div class="grid">'+field('Company name','name')+field('Contact name','contact')+field('Contact email','email','','email')+address({})+'</div>','Register customer');
   }
   function inventory() {
-    return heading('European warehouse inventory','Reserve stock by operator and customer. DOs consume only your customer’s assigned stock.')+
-      warehouses.map(warehouse=>'<section class="warehouse"><h2>'+warehouse.name+'</h2>'+table(['SKU','Product','On hand','Reserved','Available','Actions'],products.map(p=>{
+    return heading('European warehouse inventory','Reservations appear as separate tagged stock rows. Select these rows when creating a DO.')+
+      warehouses.map(warehouse=>'<section class="warehouse"><h2>'+warehouse.name+'</h2>'+table(['SKU','Product','Stock label','Customer','Quantity','Used in DOs','Remaining allocation','Actions'],products.flatMap(p=>{
         const counts=stock(orders,p.sku,warehouse.id);
-        return [p.sku,p.name,counts.onHand,counts.reserved,counts.available,counts.available>0&&warehouse.id===currentOperator().warehouse?btn('Reserve stock','stock-reserve',warehouse.id+':'+p.sku):'—'];
-      }))+'</section>').join('')+
-      '<section class="warehouse"><h2>Stock reservation notes</h2>'+table(['Warehouse','SKU','Customer','Reserved by','Allocated quantity','Used in DOs','Remaining allocation','Reservation note','Actions'],warehouseReservations.map(r=>[
-        warehouses.find(w=>w.id===r.warehouse).name,esc(r.sku),'<span data-user-content>'+esc(customers.find(c=>c.id===r.customer)?.name||'Legacy reservation')+'</span>','<span data-user-content>'+esc(r.operator)+'</span>',r.quantity,reservationUsed(orders,r.id),reservationRemaining(orders,r),
-        '<span data-user-content>'+esc(r.note)+'</span>',r.operatorId===currentOperator().id&&reservationRemaining(orders,r)>0?btn('Release unused allocation','stock-release',r.id):'—'
-      ]))+'</section>';
+        const free=[p.sku,p.name,'Unallocated stock','—',counts.available,'—',counts.available,counts.available>0&&warehouse.id===currentOperator().warehouse?btn('Reserve stock','stock-reserve',warehouse.id+':'+p.sku):'—'];
+        const reserved=warehouseReservations.filter(r=>r.warehouse===warehouse.id&&r.sku===p.sku).map(r=>[
+          p.sku,p.name,'<span data-user-content>'+esc(r.note||'—')+'</span>','<span data-user-content>'+esc(customers.find(c=>c.id===r.customer)?.name||'—')+'</span>',r.quantity,reservationUsed(orders,r.id),reservationRemaining(orders,r),
+          r.operatorId===currentOperator().id&&reservationRemaining(orders,r)>0?btn('Release unused allocation','stock-release',r.id):'—'
+        ]);
+        return [free,...reserved];
+      }))+'</section>').join('');
   }
   function reserveStock(value) {
     const [warehouse,sku]=value.split(':');
@@ -48,8 +49,8 @@ export function desks(ctx) {
     const available=stock(orders,sku,warehouse).available;
     dialogForm('Reserve stock','stock-reserve',value,'<p>'+location.name+' · '+esc(sku)+'</p><div class="grid">'+
       field('Quantity','quantity',1,'number','required min="1" step="1" max="'+available+'"')+
-      '<p data-user-content>'+esc(currentOperator().name)+'</p><label class="field">Customer<select name="customer">'+customers.filter(c=>c.active).map(c=>'<option data-user-content value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select></label>'+
-      field('Reservation note','note','','text','required maxlength="180"')+'</div>','Confirm reservation');
+      '<label class="field">Customer<select name="customer">'+customers.filter(c=>c.active).map(c=>'<option data-user-content value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select></label>'+
+      field('Stock label','note','','text','required maxlength="180"')+'</div>','Confirm reservation');
   }
   function releaseStock(id) {
     const snapshot=structuredClone(warehouseReservations);

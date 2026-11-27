@@ -1,4 +1,4 @@
-import {createOrder,customers} from './model.js';
+import {createOrder} from './model.js';
 import {invoiceRecord,log,today,balance,stock,warehouses,operators,assignedReservations,reservationRemaining} from './workflow.js';
 
 export const get_order = (orders,id) => orders.find(order=>order.id===id);
@@ -49,7 +49,7 @@ export function pickAvailability(orders,order,index,warehouse='FR',operatorId) {
   const assigned=assignedReservations(orders,operatorId,order.customer,sku,warehouse).reduce((n,r)=>n+reservationRemaining(orders,r),0);
   return {...counts,assigned,limit:order.reserved?0:assigned};
 }
-export function makeDelivery(orders,order,lines,approve,warehouse='FR',operatorId) {
+export function makeDelivery(orders,order,lines,approve,warehouse='FR',operatorId,selectedAllocations) {
   if(!operators.some(o=>o.id===operatorId&&o.warehouse===warehouse)) throw Error('Use your assigned warehouse.');
   if(order.reserved) throw Error('Release the legacy full-order reservation before using assigned stock.');
   if(!warehouses.some(w=>w.id===warehouse)) throw Error('Select a valid warehouse.');
@@ -59,6 +59,20 @@ export function makeDelivery(orders,order,lines,approve,warehouse='FR',operatorI
   const picks=new Map();
   order.items.forEach(({sku},i)=>picks.set(sku,(picks.get(sku)||0)+lines[i]));
   const allocations=[];
+  if(selectedAllocations!==undefined) {
+    if(!Array.isArray(selectedAllocations)) throw Error('Select valid reserved stock rows.');
+    const used=new Map();
+    const totals=new Map();
+    for(const pick of selectedAllocations) {
+      const r=assignedReservations(orders,operatorId,order.customer,pick.sku,warehouse).find(r=>r.id===pick.reservationId);
+      if(!r||!Number.isSafeInteger(pick.quantity)||pick.quantity<=0) throw Error('Select valid reserved stock rows.');
+      used.set(r.id,(used.get(r.id)||0)+pick.quantity);
+      if(used.get(r.id)>reservationRemaining(orders,r)) throw Error('Selected quantity exceeds the remaining reserved stock.');
+      totals.set(r.sku,(totals.get(r.sku)||0)+pick.quantity);
+      allocations.push({reservationId:r.id,sku:r.sku,quantity:pick.quantity,label:r.note||''});
+    }
+    if([...totals].some(([sku,qty])=>qty!==(picks.get(sku)||0))||[...picks].some(([sku,qty])=>qty!==(totals.get(sku)||0))) throw Error('Selected stock must match the delivery quantities.');
+  } else {
   for(const [sku,qty] of picks) {
     let needed=qty;
     for(const r of assignedReservations(orders,operatorId,order.customer,sku,warehouse)) {
@@ -69,6 +83,7 @@ export function makeDelivery(orders,order,lines,approve,warehouse='FR',operatorI
     }
     if(needed) throw Error('Insufficient stock assigned to you for this customer. Reserve stock in Inventory first.');
   }
+  }
   if(order.status!=='Approved') approve();
   const suffix=order.id.slice(3)+'-'+(order.deliveries.length+1);
   const id='DO-'+suffix;
@@ -77,13 +92,13 @@ export function makeDelivery(orders,order,lines,approve,warehouse='FR',operatorI
 }
 export function deliveryReserved(order,delivery) { return order.reserved||delivery.reserved; }
 export function issueInvoice(order,delivery,customer) {
-  if(order.status!=='Approved'||delivery.shipment.status!=='Delivered') throw Error('Invoices are generated only after delivery is complete.');
+  if(order.status!=='Approved'||delivery.shipment.status!=='Delivered') throw Error('Invoices can be issued after delivery is complete.');
   const existing=order.invoices.find(inv=>inv.deliveryId===delivery.id);
   if(existing) return existing;
   const items=order.items.map((item,i)=>({...item,qty:delivery.lines[i]})).filter(item=>item.qty);
-  const doc={...invoiceRecord({...order,items},customer),id:'INV-'+order.id.slice(3)+'-'+(order.invoices.length+1),orderId:order.id,deliveryId:delivery.id,shipmentId:delivery.shipment.id,automatic:true,items};
+  const doc={...invoiceRecord({...order,items},customer),id:'INV-'+order.id.slice(3)+'-'+(order.invoices.length+1),orderId:order.id,deliveryId:delivery.id,shipmentId:delivery.shipment.id,automatic:false,items};
   order.invoices.push(doc);
-  create_notification(order,'invoice',['Finance','Sales'],doc.id+' automatically issued after delivery',true,doc.id);
+  create_notification(order,'invoice',['Finance','Sales'],doc.id+' issued by Operations',true,doc.id);
   return doc;
 }
 export function shipmentAction(orders,order,delivery,action,data) {
@@ -106,7 +121,6 @@ export function shipmentAction(orders,order,delivery,action,data) {
     if(updated==='Delivered'){
       shipment.delay=null;
       if(previous!==updated) create_notification(order,'delivered',['Sales','Operations'],shipment.id+' delivered',true,shipment.id);
-      issueInvoice(order,delivery,customers.find(c=>c.id===order.customer));
       retrieve_pod(order,shipment);
     }
   } else if(action==='delay'){
@@ -173,18 +187,4 @@ export function decideOrder(order,role,action,reason) {
   order.deliveries.forEach(d=>{d.reserved=false;d.shipment.pickup=null;});
   syncOrder(order);
   create_notification(order,action,['Sales'],(action==='reject'?'Order rejected':'Order cancelled')+' · '+reason.trim());
-}
-
-export function reconcileDeliveredInvoices(orders) {
-  let changed=false;
-  for(const order of orders){
-    if(order.status!=='Approved') continue;
-    for(const delivery of order.deliveries){
-      if(delivery.shipment.status==='Delivered'&&!order.invoices.some(inv=>inv.deliveryId===delivery.id)){
-        issueInvoice(order,delivery,customers.find(c=>c.id===order.customer));
-        changed=true;
-      }
-    }
-  }
-  return changed;
 }

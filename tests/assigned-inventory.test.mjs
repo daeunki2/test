@@ -48,3 +48,36 @@ test('dispatch reduces physical stock without releasing consumed reservations fo
  assert.equal(after.onHand,before.onHand-10);assert.equal(after.reserved,before.reserved-10);assert.equal(after.available,before.available);
  assert.equal(reservationRemaining([o],r),5);
 });
+test('tagged reservations stay separate and explicit DO picks consume only selected rows',()=>{
+ warehouseReservations.length=0;const o=setup();
+ const first=reserveInventory([o],'ops-kim','FR','HOME-FAN','C1',20,'첫 번째 재고');
+ const second=reserveInventory([o],'ops-kim','FR','HOME-FAN','C1',20,'두 번째 재고');
+ assert.notEqual(first.id,second.id);assert.equal(first.sku,second.sku);
+ makeDelivery([o],o,[10],undefined,'FR','ops-kim',[{reservationId:second.id,sku:'HOME-FAN',quantity:10}]);
+ assert.equal(reservationRemaining([o],first),20);assert.equal(reservationRemaining([o],second),10);
+ assert.equal(o.deliveries[0].allocations[0].label,'두 번째 재고');
+ const restored=JSON.parse(JSON.stringify(o));
+ assert.equal(restored.deliveries[0].allocations[0].reservationId,second.id);
+ decideOrder(o,'Operations','cancel','Cancel shipment');
+ assert.equal(reservationRemaining([o],second),20);
+});
+test('explicit picks reject excess, mismatched, foreign and missing reservations without mutation',()=>{
+ warehouseReservations.length=0;const o=setup();
+ const r=reserveInventory([o],'ops-kim','FR','HOME-FAN','C1',6,'예약 재고');
+ const foreign=reserveInventory([o],'ops-kim','FR','HOME-FAN','C2',20,'다른 고객');
+ const pick=(reservationId,quantity)=>({reservationId,sku:'HOME-FAN',quantity});
+ for(const allocations of [[pick(r.id,5),pick(r.id,5)],[pick(r.id,5)],[pick(foreign.id,10)],[pick('missing',10)],[]]){
+  assert.throws(()=>makeDelivery([o],o,[10],undefined,'FR','ops-kim',allocations));
+  assert.equal(o.deliveries.length,0);assert.equal(reservationRemaining([o],r),6);
+ }
+});
+test('a DO can split one product across several tagged reservations',()=>{
+ warehouseReservations.length=0;const o=setup();
+ const a=reserveInventory([o],'ops-kim','FR','HOME-FAN','C1',4,'A 재고');
+ const b=reserveInventory([o],'ops-kim','FR','HOME-FAN','C1',20,'B 재고');
+ makeDelivery([o],o,[10],undefined,'FR','ops-kim',[
+  {reservationId:a.id,sku:'HOME-FAN',quantity:4},{reservationId:b.id,sku:'HOME-FAN',quantity:6}
+ ]);
+ assert.equal(reservationRemaining([o],a),0);assert.equal(reservationRemaining([o],b),14);
+ assert.equal(o.deliveries[0].allocations.length,2);
+});

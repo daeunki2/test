@@ -1,4 +1,13 @@
 export const korean = Object.fromEntries(`
+Stock label|재고 꼬리표
+Unallocated stock|미배정 재고
+Reservations appear as separate tagged stock rows. Select these rows when creating a DO.|재고를 예약하면 꼬리표가 붙은 별도 행이 생성됩니다. DO 생성 시 출고할 재고 행을 선택하세요.
+No reserved stock for this customer.|해당 고객용으로 예약된 재고가 없습니다.
+Choose reserved stock rows and enter the quantity to ship from each.|출고할 예약 재고 행을 골라 각각 수량을 입력하세요.
+Select valid reserved stock rows.|유효한 예약 재고 행을 선택하세요.
+Selected quantity exceeds the remaining reserved stock.|선택한 수량이 해당 예약 재고의 남은 수량을 초과합니다.
+Selected stock must match the delivery quantities.|선택한 재고 수량과 출고 수량이 일치해야 합니다.
+
 Edit order|주문서 수정
 Delete order|주문서 삭제
 Reject order|주문서 반려
@@ -26,26 +35,29 @@ Invoice|인보이스
 Issued|발행 완료
 Issued date|발행일
 Automatically issued|자동 발행 완료
-Awaiting delivery completion|배송 완료 후 자동 발행 예정
-Invoices are generated only after delivery is complete.|배송이 완료된 후에만 인보이스가 자동 생성됩니다.
-Each shipment automatically generates its invoice when delivery is complete. Split shipments are billed separately for their delivered quantities.|각 발송 건의 배송이 완료되면 인보이스가 자동 생성됩니다. 분할 발송은 배송 완료된 수량만 각각 청구됩니다.
+Awaiting delivery completion|배송 완료 대기
+Invoices can be issued after delivery is complete.|배송 완료 후 인보이스를 발행할 수 있습니다.
+Operations reviews completed deliveries and issues invoices manually.|운영자가 배송 완료 건을 확인하고 인보이스를 직접 발행합니다.
+Awaiting Operations issuance|운영자 발행 대기
+Issue invoice|인보이스 발행
+issued by Operations|운영자가 발행함
 Operator|운영 담당자
 Desk lamp|탁상용 조명
-My customer allocation|내 담당 고객용 가용 재고
+Customer allocation|고객용 가용 재고
 Allocated quantity|배정 수량
 Used in DOs|DO 사용 수량
 Remaining allocation|남은 예약 수량
 Release unused allocation|남은 예약 해제
 Legacy reservation|기존 예약 · 고객 미지정
-Reserve stock by operator and customer. DOs consume only your customer’s assigned stock.|담당자와 고객별로 재고를 예약합니다. DO 생성 시 해당 고객용으로 본인에게 배정된 재고만 사용합니다.
-Only stock reserved by you for this customer can be used. Reserve it in Inventory first.|이 고객용으로 본인이 예약한 재고만 사용할 수 있습니다. 먼저 재고 관리에서 예약하세요.
-Use your assigned warehouse.|본인에게 배정된 창고를 사용하세요.
+Reserve stock by warehouse and customer. DOs consume the selected customer’s allocated stock.|창고와 고객별로 재고를 예약합니다. DO 생성 시 선택한 고객에게 배정된 재고를 사용합니다.
+Reserve stock for this customer in the selected warehouse before creating a DO.|선택한 창고에서 해당 고객용 재고를 먼저 예약하세요.
+Use your assigned warehouse.|선택한 창고를 사용하세요.
 Select an active customer for this reservation.|예약할 활성 고객을 선택하세요.
-Only the assigned operator can release this reservation.|배정된 담당자만 이 재고 예약을 해제할 수 있습니다.
+Only the assigned operator can release this reservation.|해당 창고를 선택한 후 재고 예약을 해제하세요.
 No unused reservation remains to release.|해제할 수 있는 남은 예약 수량이 없습니다.
 Reserve inventory for your customer in Inventory before creating a DO.|DO 생성 전 재고 관리에서 담당 고객용 재고를 예약하세요.
 Release the legacy full-order reservation before using assigned stock.|담당자별 재고를 사용하려면 기존 주문 전체 예약을 먼저 해제하세요.
-Insufficient stock assigned to you for this customer. Reserve stock in Inventory first.|이 고객용으로 본인에게 배정된 재고가 부족합니다. 먼저 재고 관리에서 예약하세요.
+Insufficient stock assigned to you for this customer. Reserve stock in Inventory first.|선택한 창고에 해당 고객용으로 배정된 재고가 부족합니다. 먼저 재고 관리에서 예약하세요.
 WORKSPACE|워크스페이스
 Demo environment|데모 환경
 Fictional data · AI Innovation Awards|가상 데이터 · AI 혁신 어워드
